@@ -1,0 +1,74 @@
+import json
+
+import duckdb
+import pytest
+
+from datapipe.cli import main
+from datapipe.config import Paths
+from datapipe.dump import dump, latest_dump, verify_dump
+from datapipe.generator import generate
+from datapipe.quality import DataQualityError
+from datapipe.transform import transform
+
+
+@pytest.fixture
+def paths(tmp_path):
+    return Paths(tmp_path / "data")
+
+
+def test_generate_is_reproducible(paths, tmp_path):
+    a = generate(paths.source_db, 50, 20, 200, seed=7)
+    other = tmp_path / "outro.db"
+    b = generate(other, 50, 20, 200, seed=7)
+    assert a == b
+    assert paths.source_db.read_bytes() == other.read_bytes()
+
+
+def test_dump_writes_manifest_and_retention(paths):
+    generate(paths.source_db, 30, 10, 100)
+    dirs = [dump(paths.source_db, paths.dumps_dir, keep=2) for _ in range(3)]
+    assert latest_dump(paths.dumps_dir) == dirs[-1]
+    assert not dirs[0].exists()  # retenção removeu o mais antigo
+    manifest = json.loads((dirs[-1] / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["tables"]["clientes"]["rows"] == 30
+    verify_dump(dirs[-1])
+
+
+def test_verify_detects_tampering(paths):
+    generate(paths.source_db, 30, 10, 100)
+    d = dump(paths.source_db, paths.dumps_dir)
+    (d / "loja.sql").write_text("adulterado", encoding="utf-8")
+    with pytest.raises(ValueError):
+        verify_dump(d)
+
+
+def test_transform_builds_star_schema(paths):
+    generate(paths.source_db, 60, 25, 300)
+    counts = transform(dump(paths.source_db, paths.dumps_dir), paths.warehouse)
+    assert counts["dim_cliente"] == 60
+    with duckdb.connect(str(paths.warehouse), read_only=True) as con:
+        receita = con.execute("SELECT SUM(receita) FROM vw_vendas_validas").fetchone()[0]
+        canc = con.execute("SELECT COUNT(*) FROM vw_vendas_validas WHERE status='cancelado'").fetchone()[0]
+    assert receita > 0
+    assert canc == 0
+
+
+def test_quality_failure_keeps_previous_warehouse(paths):
+    import sqlite3
+
+    generate(paths.source_db, 40, 15, 150)
+    transform(dump(paths.source_db, paths.dumps_dir), paths.warehouse)
+    before = paths.warehouse.read_bytes()
+
+    with sqlite3.connect(paths.source_db) as con:
+        con.execute("UPDATE itens_pedido SET quantidade = -1 WHERE id = 1")
+    con.close()
+    with pytest.raises(DataQualityError):
+        transform(dump(paths.source_db, paths.dumps_dir), paths.warehouse)
+    assert paths.warehouse.read_bytes() == before
+
+
+def test_cli_run(paths):
+    rc = main(["--data-dir", str(paths.data_dir), "run", "--clientes", "40", "--produtos", "15", "--pedidos", "150"])
+    assert rc == 0
+    assert paths.warehouse.exists()
