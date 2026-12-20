@@ -78,3 +78,10 @@ def test_cli_transform_without_dump_fails_cleanly(paths, caplog):
     rc = main(["--data-dir", str(paths.data_dir), "transform"])
     assert rc == 1
     assert "Nenhum dump encontrado" in caplog.text
+
+
+@pytest.mark.parametrize("argv", [["dump", "--keep", "0"], ["generate", "--pedidos", "-5"], ["run", "--clientes", "x"]])
+def test_cli_rejects_invalid_numbers(argv, paths):
+    with pytest.raises(SystemExit) as exc:
+        main(["--data-dir", str(paths.data_dir), *argv])
+    assert exc.value.code == 2

@@ -18,10 +18,20 @@ from datapipe.transform import transform
 log = logging.getLogger("datapipe")
 
 
+def _positive_int(value: str) -> int:
+    try:
+        n = int(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"esperado um inteiro, recebido {value!r}") from None
+    if n < 1:
+        raise argparse.ArgumentTypeError(f"deve ser >= 1, recebido {n}")
+    return n
+
+
 def _add_generate_args(p: argparse.ArgumentParser) -> None:
-    p.add_argument("--clientes", type=int, default=800)
-    p.add_argument("--produtos", type=int, default=150)
-    p.add_argument("--pedidos", type=int, default=8000)
+    p.add_argument("--clientes", type=_positive_int, default=800)
+    p.add_argument("--produtos", type=_positive_int, default=150)
+    p.add_argument("--pedidos", type=_positive_int, default=8000)
     p.add_argument("--seed", type=int, default=42, help="semente para dados reprodutíveis")
 
 
@@ -34,17 +44,17 @@ def build_parser() -> argparse.ArgumentParser:
     _add_generate_args(sub.add_parser("generate", help="gera o banco fictício (SQLite)"))
 
     p_dump = sub.add_parser("dump", help="cria um dump versionado do banco de origem")
-    p_dump.add_argument("--keep", type=int, default=5, help="quantos dumps manter (retenção)")
+    p_dump.add_argument("--keep", type=_positive_int, default=5, help="quantos dumps manter (retenção)")
 
     p_tr = sub.add_parser("transform", help="ETL do dump para o warehouse DuckDB")
     p_tr.add_argument("--dump", type=Path, help="pasta do dump (padrão: o mais recente)")
 
     p_run = sub.add_parser("run", help="pipeline completo: generate -> dump -> transform")
     _add_generate_args(p_run)
-    p_run.add_argument("--keep", type=int, default=5)
+    p_run.add_argument("--keep", type=_positive_int, default=5, help="quantos dumps manter (retenção)")
 
     p_dash = sub.add_parser("dashboard", help="abre o dashboard Streamlit")
-    p_dash.add_argument("--port", type=int, default=8501)
+    p_dash.add_argument("--port", type=_positive_int, default=8501)
     return parser
 
 
