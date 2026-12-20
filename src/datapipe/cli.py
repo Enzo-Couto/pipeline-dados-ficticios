@@ -12,6 +12,7 @@ from pathlib import Path
 from datapipe.config import ENV_DATA_DIR, Paths
 from datapipe.dump import dump, latest_dump
 from datapipe.generator import generate
+from datapipe.quality import DataQualityError
 from datapipe.transform import transform
 
 log = logging.getLogger("datapipe")
@@ -54,7 +55,17 @@ def main(argv: list[str] | None = None) -> int:
         format="%(asctime)s %(levelname)-7s %(name)s: %(message)s",
     )
     paths = Paths.from_env(args.data_dir)
+    try:
+        return _dispatch(args, paths)
+    except (FileNotFoundError, ValueError, DataQualityError) as exc:
+        if args.verbose:
+            log.exception("Falha em `%s`", args.cmd)
+        else:
+            log.error("%s", exc)
+        return 1
 
+
+def _dispatch(args: argparse.Namespace, paths: Paths) -> int:
     if args.cmd in ("generate", "run"):
         generate(paths.source_db, args.clientes, args.produtos, args.pedidos, args.seed)
     if args.cmd in ("dump", "run"):

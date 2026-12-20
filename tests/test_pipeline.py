@@ -72,3 +72,9 @@ def test_cli_run(paths):
     rc = main(["--data-dir", str(paths.data_dir), "run", "--clientes", "40", "--produtos", "15", "--pedidos", "150"])
     assert rc == 0
     assert paths.warehouse.exists()
+
+
+def test_cli_transform_without_dump_fails_cleanly(paths, caplog):
+    rc = main(["--data-dir", str(paths.data_dir), "transform"])
+    assert rc == 1
+    assert "Nenhum dump encontrado" in caplog.text
