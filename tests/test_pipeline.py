@@ -72,3 +72,33 @@ def test_cli_run(paths):
     rc = main(["--data-dir", str(paths.data_dir), "run", "--clientes", "40", "--produtos", "15", "--pedidos", "150"])
     assert rc == 0
     assert paths.warehouse.exists()
+
+
+def test_cli_transform_without_dump_fails_cleanly(paths, caplog):
+    rc = main(["--data-dir", str(paths.data_dir), "transform"])
+    assert rc == 1
+    assert "Nenhum dump encontrado" in caplog.text
+
+
+@pytest.mark.parametrize("argv", [["dump", "--keep", "0"], ["generate", "--pedidos", "-5"], ["run", "--clientes", "x"]])
+def test_cli_rejects_invalid_numbers(argv, paths):
+    with pytest.raises(SystemExit) as exc:
+        main(["--data-dir", str(paths.data_dir), *argv])
+    assert exc.value.code == 2
+
+
+def test_quality_detects_duplicate_ids(paths):
+    from datapipe.quality import run_checks
+
+    generate(paths.source_db, 40, 15, 150)
+    d = dump(paths.source_db, paths.dumps_dir)
+    with duckdb.connect() as con:
+        for t in ("clientes", "produtos", "pedidos", "itens_pedido"):
+            parquet = (d / f"{t}.parquet").as_posix()
+            con.execute(f"CREATE TABLE stg_{t} AS SELECT * FROM read_parquet('{parquet}')")
+        assert all(r.passed for r in run_checks(con))
+
+        con.execute("INSERT INTO stg_produtos SELECT * FROM stg_produtos WHERE id = 1")
+        con.execute("INSERT INTO stg_pedidos SELECT * FROM stg_pedidos WHERE id = 1")
+        failed = {r.name for r in run_checks(con) if not r.passed}
+    assert failed == {"produtos.id único", "pedidos.id único"}

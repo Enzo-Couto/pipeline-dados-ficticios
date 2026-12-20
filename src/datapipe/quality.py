@@ -10,6 +10,10 @@ import duckdb
 CHECKS: dict[str, str] = {
     "clientes.id único": "SELECT COUNT(*) - COUNT(DISTINCT id) FROM stg_clientes",
     "clientes.email não nulo": "SELECT COUNT(*) FROM stg_clientes WHERE email IS NULL OR email = ''",
+    "produtos.id único": "SELECT COUNT(*) - COUNT(DISTINCT id) FROM stg_produtos",
+    "pedidos.id único": "SELECT COUNT(*) - COUNT(DISTINCT id) FROM stg_pedidos",
+    "itens.id único": "SELECT COUNT(*) - COUNT(DISTINCT id) FROM stg_itens_pedido",
+    "pedidos.data_pedido não nula": "SELECT COUNT(*) FROM stg_pedidos WHERE data_pedido IS NULL",
     "produtos.preco > custo": "SELECT COUNT(*) FROM stg_produtos WHERE preco <= custo",
     "pedidos.cliente_id existe": """
         SELECT COUNT(*) FROM stg_pedidos p
