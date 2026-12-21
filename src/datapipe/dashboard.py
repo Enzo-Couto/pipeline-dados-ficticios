@@ -40,7 +40,8 @@ def estilo(fig, altura: int = 360):
 
 
 @st.cache_data(ttl=300)
-def carregar(warehouse: str) -> tuple[pd.DataFrame, pd.DataFrame]:
+def carregar(warehouse: str, versao: int) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """`versao` (mtime do arquivo) entra na chave do cache: um novo ETL invalida os dados na hora."""
     with duckdb.connect(warehouse, read_only=True) as con:
         vendas = con.execute("SELECT * FROM vw_vendas_validas").df()
         log = con.execute("SELECT * FROM etl_log").df()
@@ -53,7 +54,7 @@ if not paths.warehouse.exists():
     st.error("Warehouse não encontrado. Rode `datapipe run` antes de abrir o dashboard.")
     st.stop()
 
-df, etl_log = carregar(str(paths.warehouse))
+df, etl_log = carregar(str(paths.warehouse), paths.warehouse.stat().st_mtime_ns)
 
 st.title("Painel de Vendas")
 st.caption(

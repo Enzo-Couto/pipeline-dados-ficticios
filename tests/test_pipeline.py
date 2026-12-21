@@ -115,3 +115,24 @@ def test_orders_do_not_pile_up_on_signup_date(paths):
     con.close()
     assert antes == 0
     assert no_cadastro / total < 0.02  # antes da correção eram ~20%
+
+
+def test_dashboard_picks_up_new_etl(paths, monkeypatch):
+    from importlib.util import find_spec
+
+    from streamlit.testing.v1 import AppTest
+
+    from datapipe.config import ENV_DATA_DIR
+
+    monkeypatch.setenv(ENV_DATA_DIR, str(paths.data_dir))
+    generate(paths.source_db, 40, 15, 150)
+    transform(dump(paths.source_db, paths.dumps_dir), paths.warehouse)
+
+    app = AppTest.from_file(find_spec("datapipe.dashboard").origin, default_timeout=60).run()
+    assert not app.exception
+    pedidos_antes = app.metric[3].value
+
+    generate(paths.source_db, 40, 15, 300)
+    transform(dump(paths.source_db, paths.dumps_dir), paths.warehouse)
+    app.run()
+    assert app.metric[3].value != pedidos_antes
