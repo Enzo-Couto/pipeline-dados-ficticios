@@ -102,3 +102,16 @@ def test_quality_detects_duplicate_ids(paths):
         con.execute("INSERT INTO stg_pedidos SELECT * FROM stg_pedidos WHERE id = 1")
         failed = {r.name for r in run_checks(con) if not r.passed}
     assert failed == {"produtos.id único", "pedidos.id único"}
+
+
+def test_orders_do_not_pile_up_on_signup_date(paths):
+    import sqlite3
+
+    generate(paths.source_db, seed=42)
+    with sqlite3.connect(paths.source_db) as con:
+        antes, no_cadastro, total = con.execute("""
+            SELECT SUM(p.data_pedido < c.data_cadastro), SUM(p.data_pedido = c.data_cadastro), COUNT(*)
+            FROM pedidos p JOIN clientes c ON c.id = p.cliente_id""").fetchone()
+    con.close()
+    assert antes == 0
+    assert no_cadastro / total < 0.02  # antes da correção eram ~20%
