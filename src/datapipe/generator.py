@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import bisect
 import logging
 import random
 import sqlite3
@@ -115,12 +116,19 @@ def generate(
     datas = rng.choices(dias, weights=pesos, k=n_pedidos)
     datas.sort()
 
+    # Só compra quem já se cadastrou: sorteia entre os clientes com cadastro <= data do pedido.
+    por_cadastro = sorted(clientes, key=lambda c: c[5])
+    cadastros = [c[5] for c in por_cadastro]
+
     pedidos, itens_pedido = [], []
     item_id = 1
     for pid, data_pedido in enumerate(datas, start=1):
-        cli = rng.choice(clientes)
-        cadastro = date.fromisoformat(cli[5])
-        data_pedido = max(data_pedido, cadastro)  # não existe pedido antes do cadastro
+        aptos = bisect.bisect_right(cadastros, data_pedido.isoformat())
+        if aptos:
+            cli = por_cadastro[rng.randrange(aptos)]
+        else:  # ninguém cadastrado ainda: usa o primeiro cliente, na data do cadastro dele
+            cli = por_cadastro[0]
+            data_pedido = date.fromisoformat(cli[5])
         status = rng.choices(*STATUS)[0]
         canal = rng.choices(*CANAIS)[0]
         pedidos.append((pid, cli[0], data_pedido.isoformat(), status, canal))
