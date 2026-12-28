@@ -45,26 +45,31 @@ def dump(source_db: Path, dumps_dir: Path, keep: int = 5, now: datetime | None =
     out = _new_dump_dir(dumps_dir, now)
     manifest: dict = {"created_at": now.isoformat(timespec="seconds"), "source": source_db.name, "tables": {}}
 
-    con = sqlite3.connect(source_db)
     try:
-        sql_file = out / "loja.sql"
-        with open(sql_file, "w", encoding="utf-8") as f:
-            for line in con.iterdump():
-                f.write(line + "\n")
-        manifest["sql_dump"] = {"file": sql_file.name, "sha256": sha256(sql_file)}
+        con = sqlite3.connect(source_db)
+        try:
+            sql_file = out / "loja.sql"
+            with open(sql_file, "w", encoding="utf-8") as f:
+                for line in con.iterdump():
+                    f.write(line + "\n")
+            manifest["sql_dump"] = {"file": sql_file.name, "sha256": sha256(sql_file)}
 
-        tables = [r[0] for r in con.execute(
-            "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
-        )]
-        for table in tables:
-            df = pd.read_sql_query(f'SELECT * FROM "{table}"', con)
-            path = out / f"{table}.parquet"
-            df.to_parquet(path, index=False)
-            manifest["tables"][table] = {"file": path.name, "rows": len(df), "sha256": sha256(path)}
-    finally:
-        con.close()
+            tables = [r[0] for r in con.execute(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
+            )]
+            for table in tables:
+                df = pd.read_sql_query(f'SELECT * FROM "{table}"', con)
+                path = out / f"{table}.parquet"
+                df.to_parquet(path, index=False)
+                manifest["tables"][table] = {"file": path.name, "rows": len(df), "sha256": sha256(path)}
+        finally:
+            con.close()
 
-    (out / MANIFEST).write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
+        (out / MANIFEST).write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
+    except BaseException:
+        # Sem manifesto a retenção ignora a pasta, então um dump incompleto ficaria para sempre.
+        shutil.rmtree(out, ignore_errors=True)
+        raise
     (dumps_dir / LATEST).write_text(out.name, encoding="utf-8")
     log.info("Dump criado em %s (%d tabelas)", out, len(manifest["tables"]))
 

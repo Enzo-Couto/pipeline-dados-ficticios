@@ -34,6 +34,22 @@ def test_dump_writes_manifest_and_retention(paths):
     verify_dump(dirs[-1])
 
 
+def test_failed_dump_leaves_no_partial_dir(paths, monkeypatch):
+    import pandas as pd
+
+    generate(paths.source_db, 30, 10, 100)
+    bom = dump(paths.source_db, paths.dumps_dir)
+
+    def disco_cheio(*args, **kwargs):
+        raise OSError("disco cheio")
+
+    monkeypatch.setattr(pd.DataFrame, "to_parquet", disco_cheio)
+    with pytest.raises(OSError, match="disco cheio"):
+        dump(paths.source_db, paths.dumps_dir)
+    assert [d for d in paths.dumps_dir.iterdir() if d.is_dir()] == [bom]
+    assert latest_dump(paths.dumps_dir) == bom
+
+
 def test_verify_detects_tampering(paths):
     generate(paths.source_db, 30, 10, 100)
     d = dump(paths.source_db, paths.dumps_dir)
