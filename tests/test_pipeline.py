@@ -34,6 +34,16 @@ def test_dump_writes_manifest_and_retention(paths):
     verify_dump(dirs[-1])
 
 
+def test_retention_keeps_newest_dumps_of_the_same_second(paths):
+    from datetime import datetime
+
+    generate(paths.source_db, 5, 5, 5)
+    agora = datetime(2026, 1, 1)
+    dirs = [dump(paths.source_db, paths.dumps_dir, keep=2, now=agora) for _ in range(13)]
+    assert {d for d in paths.dumps_dir.iterdir() if d.is_dir()} == set(dirs[-2:])
+    assert latest_dump(paths.dumps_dir) == dirs[-1]
+
+
 def test_failed_dump_leaves_no_partial_dir(paths, monkeypatch):
     import pandas as pd
 

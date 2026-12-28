@@ -26,12 +26,17 @@ def sha256(path: Path) -> str:
     return h.hexdigest()
 
 
+def _dump_order(name: str) -> tuple[str, int]:
+    """Chave cronológica: `<data>_10` vem depois de `<data>_2`."""
+    base, _, n = name.partition("_")
+    return base, int(n) if n.isdigit() else 0
+
+
 def _new_dump_dir(dumps_dir: Path, now: datetime) -> Path:
     base = now.strftime("%Y%m%dT%H%M%S")
-    out, n = dumps_dir / base, 1
-    while out.exists():
-        out = dumps_dir / f"{base}_{n}"
-        n += 1
+    # Continua do maior sufixo: um nome liberado pela retenção não pode voltar a ser usado.
+    used = [_dump_order(d.name)[1] for d in dumps_dir.glob(f"{base}*")]
+    out = dumps_dir / (f"{base}_{max(used) + 1}" if used else base)
     out.mkdir(parents=True)
     return out
 
@@ -80,7 +85,7 @@ def dump(source_db: Path, dumps_dir: Path, keep: int = 5, now: datetime | None =
 def _apply_retention(dumps_dir: Path, keep: int, current: Path) -> None:
     dirs = sorted(
         (d for d in dumps_dir.iterdir() if d.is_dir() and (d / MANIFEST).exists()),
-        key=lambda d: d.name,
+        key=lambda d: _dump_order(d.name),
     )
     for old in dirs[:-keep] if keep > 0 else []:
         if old != current:
