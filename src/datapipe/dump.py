@@ -26,12 +26,17 @@ def sha256(path: Path) -> str:
     return h.hexdigest()
 
 
+def _dump_order(name: str) -> tuple[str, int]:
+    """Chave cronológica: `<data>_10` vem depois de `<data>_2`."""
+    base, _, n = name.partition("_")
+    return base, int(n) if n.isdigit() else 0
+
+
 def _new_dump_dir(dumps_dir: Path, now: datetime) -> Path:
     base = now.strftime("%Y%m%dT%H%M%S")
-    out, n = dumps_dir / base, 1
-    while out.exists():
-        out = dumps_dir / f"{base}_{n}"
-        n += 1
+    # Continua do maior sufixo: um nome liberado pela retenção não pode voltar a ser usado.
+    used = [_dump_order(d.name)[1] for d in dumps_dir.glob(f"{base}*")]
+    out = dumps_dir / (f"{base}_{max(used) + 1}" if used else base)
     out.mkdir(parents=True)
     return out
 
@@ -45,26 +50,31 @@ def dump(source_db: Path, dumps_dir: Path, keep: int = 5, now: datetime | None =
     out = _new_dump_dir(dumps_dir, now)
     manifest: dict = {"created_at": now.isoformat(timespec="seconds"), "source": source_db.name, "tables": {}}
 
-    con = sqlite3.connect(source_db)
     try:
-        sql_file = out / "loja.sql"
-        with open(sql_file, "w", encoding="utf-8") as f:
-            for line in con.iterdump():
-                f.write(line + "\n")
-        manifest["sql_dump"] = {"file": sql_file.name, "sha256": sha256(sql_file)}
+        con = sqlite3.connect(source_db)
+        try:
+            sql_file = out / "loja.sql"
+            with open(sql_file, "w", encoding="utf-8") as f:
+                for line in con.iterdump():
+                    f.write(line + "\n")
+            manifest["sql_dump"] = {"file": sql_file.name, "sha256": sha256(sql_file)}
 
-        tables = [r[0] for r in con.execute(
-            "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
-        )]
-        for table in tables:
-            df = pd.read_sql_query(f'SELECT * FROM "{table}"', con)
-            path = out / f"{table}.parquet"
-            df.to_parquet(path, index=False)
-            manifest["tables"][table] = {"file": path.name, "rows": len(df), "sha256": sha256(path)}
-    finally:
-        con.close()
+            tables = [r[0] for r in con.execute(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
+            )]
+            for table in tables:
+                df = pd.read_sql_query(f'SELECT * FROM "{table}"', con)
+                path = out / f"{table}.parquet"
+                df.to_parquet(path, index=False)
+                manifest["tables"][table] = {"file": path.name, "rows": len(df), "sha256": sha256(path)}
+        finally:
+            con.close()
 
-    (out / MANIFEST).write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
+        (out / MANIFEST).write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
+    except BaseException:
+        # Sem manifesto a retenção ignora a pasta, então um dump incompleto ficaria para sempre.
+        shutil.rmtree(out, ignore_errors=True)
+        raise
     (dumps_dir / LATEST).write_text(out.name, encoding="utf-8")
     log.info("Dump criado em %s (%d tabelas)", out, len(manifest["tables"]))
 
@@ -75,7 +85,7 @@ def dump(source_db: Path, dumps_dir: Path, keep: int = 5, now: datetime | None =
 def _apply_retention(dumps_dir: Path, keep: int, current: Path) -> None:
     dirs = sorted(
         (d for d in dumps_dir.iterdir() if d.is_dir() and (d / MANIFEST).exists()),
-        key=lambda d: d.name,
+        key=lambda d: _dump_order(d.name),
     )
     for old in dirs[:-keep] if keep > 0 else []:
         if old != current:
